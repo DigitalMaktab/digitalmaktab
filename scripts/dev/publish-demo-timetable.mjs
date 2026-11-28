@@ -58,6 +58,17 @@ if (setup.levelRequired && !setup.schoolLevelCode) {
 const preview = await call(token, 'POST', `/afghanistan/academic-years/${year.id}/timetable/preview`);
 const placements = preview.draft?.placements ?? [];
 console.log(`Draft: ${preview.draft?.outcome}; ${placements.length} lessons to place; ${preview.courses?.length ?? 0} courses in the plan`);
+if (preview.draft?.outcome !== 'COMPLETE' && placements.length === 0) {
+  // Say why the generator could not place the lessons (for example a class needing more periods
+  // than its bell schedule has, or a teacher with more lessons than free periods).
+  const issues = preview.draft?.issues ?? [];
+  for (const issue of issues.slice(0, 30))
+    console.log(`  ${issue.code}: required ${issue.required}, available ${issue.available}`
+      + `${issue.classId ? ` class ${issue.classId}` : ''}${issue.teacherId ? ` teacher ${issue.teacherId}` : ''}${issue.courseId ? ` course ${issue.courseId}` : ''}`);
+  if (issues.length > 30) console.log(`  … and ${issues.length - 30} more`);
+  if (issues.length === 0) console.log(JSON.stringify(preview, null, 2).slice(0, 4000));
+  throw new Error('The timetable could not be generated; fix the issues above and run again.');
+}
 if (placements.length === 0) { console.log('Nothing to publish.'); process.exit(0); }
 if (process.env.DRY_RUN === '1') { console.log('Dry run: nothing published.'); process.exit(0); }
 
