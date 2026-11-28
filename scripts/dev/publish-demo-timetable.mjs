@@ -38,7 +38,11 @@ console.log(`School year ${year.solarHijriYear} (${year.id}) at ${API}`);
 // keeping the saved curriculum edition and teaching days.
 const setup = await call(token, 'GET', '/school-setup');
 if (setup.levelRequired && !setup.schoolLevelCode) {
-  const grades = setup.grades?.length ? setup.grades : [7, 8, 9];
+  // setup.grades lists every grade the country has; the level must cover the grades the school teaches.
+  const names = ['FIRST', 'SECOND', 'THIRD', 'FOURTH', 'FIFTH', 'SIXTH', 'SEVENTH', 'EIGHT', 'NINTH', 'TENTH', 'ELEVENTH', 'TWELVETH', 'THIRTEENTH', 'FOURTEENTH'];
+  const classes = await call(token, 'GET', '/School/classes?pageSize=50');
+  const taught = [...new Set(classes.map((c) => typeof c.className === 'number' ? c.className + 1 : names.indexOf(c.className) + 1).filter((g) => g > 0))];
+  const grades = taught.length ? taught.sort((a, b) => a - b) : [7, 8, 9];
   const level = setup.levels
     .filter((l) => grades.every((g) => g >= l.gradeFrom && g <= l.gradeTo))
     .sort((a, b) => (a.gradeTo - a.gradeFrom) - (b.gradeTo - b.gradeFrom))[0];
