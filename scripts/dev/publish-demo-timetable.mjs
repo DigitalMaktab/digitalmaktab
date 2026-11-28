@@ -33,6 +33,24 @@ const year = years.find((y) => y.isActive) ?? years[0];
 if (!year) throw new Error('The demo school has no school year');
 console.log(`School year ${year.solarHijriYear} (${year.id}) at ${API}`);
 
+// Timetables need the year's school level. Demo schools seeded before levels existed have none:
+// choose the narrowest level that covers the classes' grades (Afghanistan: grades 7–9 → SECONDARY),
+// keeping the saved curriculum edition and teaching days.
+const setup = await call(token, 'GET', '/school-setup');
+if (setup.levelRequired && !setup.schoolLevelCode) {
+  const grades = setup.grades?.length ? setup.grades : [7, 8, 9];
+  const level = setup.levels
+    .filter((l) => grades.every((g) => g >= l.gradeFrom && g <= l.gradeTo))
+    .sort((a, b) => (a.gradeTo - a.gradeFrom) - (b.gradeTo - b.gradeFrom))[0];
+  if (!level) throw new Error(`No school level covers grades ${grades.join(', ')}`);
+  if (process.env.DRY_RUN === '1') console.log(`Dry run: would set the school level to ${level.code}.`);
+  else {
+    await call(token, 'PUT', '/school-setup/year', { version: setup.settingsVersion, schoolLevelCode: level.code,
+      curriculumEditionId: setup.curriculumEditionId, teachingWeekdays: setup.teachingWeekdays });
+    console.log(`School level set to ${level.code} (grades ${level.gradeFrom}–${level.gradeTo}).`);
+  }
+}
+
 const preview = await call(token, 'POST', `/afghanistan/academic-years/${year.id}/timetable/preview`);
 const placements = preview.draft?.placements ?? [];
 console.log(`Draft: ${preview.draft?.outcome}; ${placements.length} lessons to place; ${preview.courses?.length ?? 0} courses in the plan`);
