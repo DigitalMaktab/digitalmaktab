@@ -55,7 +55,30 @@ if (setup.levelRequired && !setup.schoolLevelCode) {
   }
 }
 
-const preview = await call(token, 'POST', `/afghanistan/academic-years/${year.id}/timetable/preview`);
+let preview = await call(token, 'POST', `/afghanistan/academic-years/${year.id}/timetable/preview`);
+
+// Afghanistan requires every bell period to be taught. Demo schools seeded with six periods a day for a
+// 30-period week can never fill the grid: keep the first periods of each day so the bells match the
+// curriculum, then preview again. Only done when every class reports the same, evenly divisible total.
+const totals = (preview.draft?.issues ?? []);
+if (preview.draft?.outcome === 'INFEASIBLE' && totals.length > 0 && totals.every((i) => i.code === 'CLASS_WEEKLY_TOTAL'
+    && i.required === totals[0].required && i.available === totals[0].available && i.required < i.available)) {
+  const status = await call(token, 'GET', '/school-setup');
+  const days = status.teachingWeekdays.length;
+  const perDay = totals[0].required / days;
+  if (!Number.isInteger(perDay)) throw new Error(`${totals[0].required} weekly periods do not divide over ${days} teaching days`);
+  const shifts = [...new Set(status.bells.map((b) => b.shift))];
+  const trimmed = shifts.map((shift) => ({
+    shift,
+    periods: status.bells.find((b) => b.shift === shift).periods.slice().sort((a, b) => a.startMinute - b.startMinute).slice(0, perDay),
+  }));
+  if (process.env.DRY_RUN === '1') console.log(`Dry run: would keep ${perDay} bell periods a day (${totals[0].required} a week) and preview again.`);
+  else {
+    await call(token, 'POST', '/school-setup/bells', { version: status.settingsVersion, days: trimmed });
+    console.log(`Bells set to ${perDay} periods a day to match ${totals[0].required} weekly lessons.`);
+    preview = await call(token, 'POST', `/afghanistan/academic-years/${year.id}/timetable/preview`);
+  }
+}
 const placements = preview.draft?.placements ?? [];
 console.log(`Draft: ${preview.draft?.outcome}; ${placements.length} lessons to place; ${preview.courses?.length ?? 0} courses in the plan`);
 if (preview.draft?.outcome !== 'COMPLETE' && placements.length === 0) {
